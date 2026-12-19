@@ -6,6 +6,8 @@
 
 import "./styles.css";
 
+import { updateMessage } from "@api/MessageUpdater";
+
 import { definePluginSettings } from "@api/Settings";
 import ErrorBoundary from "@components/ErrorBoundary";
 import { Heading } from "@components/Heading";
@@ -16,7 +18,7 @@ import { Logger } from "@utils/Logger";
 import { relaunch } from "@utils/native";
 import definePlugin, { OptionType } from "@utils/types";
 import { Channel } from "@vencord/discord-types";
-import { Alerts, ChannelStore, Checkbox, ExpressionPickerStore, GuildStore, IconUtils, React, SelectedChannelStore, TextInput, Tooltip } from "@webpack/common";
+import { Alerts, ChannelStore, Checkbox, ExpressionPickerStore, GuildStore, IconUtils, MessageStore, React, SelectedChannelStore, TextInput, Tooltip } from "@webpack/common";
 
 const logger = new Logger("SevenTVEmotes");
 
@@ -288,7 +290,8 @@ async function loadEmotes() {
         return;
     }
 
-    if (loadState !== "ok") setEmotes(emotes, "loading");
+    const firstLoad = loadState !== "ok";
+    if (firstLoad) setEmotes(emotes, "loading");
 
     try {
         const next = new Map<string, SevenTVEmote>();
@@ -309,9 +312,21 @@ async function loadEmotes() {
         setEmotes(next, "ok");
         logger.info(`Cargados ${emotes.size} emotes de 7TV`);
         warmImageCache(next.values());
+        if (firstLoad) rerenderOpenChannel();
     } catch (err) {
         logger.error("No se pudieron cargar los emotes de 7TV", err);
         setEmotes(emotes, emotes.size ? "ok" : "error");
+    }
+}
+
+// Al arrancar, Discord dibuja el canal abierto antes de que lleguen los emotes y esos mensajes quedan como texto
+function rerenderOpenChannel() {
+    const channelId = SelectedChannelStore.getChannelId();
+    if (!channelId || !isChannelAllowed(channelId)) return;
+
+    for (const message of MessageStore.getMessages(channelId)?._array ?? []) {
+        if (message.content?.split(/\s+/).some((word: string) => emotes.has(word)))
+            updateMessage(channelId, message.id);
     }
 }
 
